@@ -79,7 +79,7 @@ export default async function HduchatPlugin(input, options = {}) {
   return {
     config: async cfg => {
       cfg.provider ??= {}
-      cfg.provider.hduchat = { name: '杭电 AI', npm: '@ai-sdk/openai-compatible', api: config.baseUrl }
+      cfg.provider.hduchat = { name: '杭电 AI（网页登录）', npm: '@ai-sdk/openai-compatible', api: config.baseUrl }
     },
     auth,
     provider: {
