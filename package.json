@@ -1,0 +1,52 @@
+{
+  "name": "magpie-hduchat-auth",
+  "version": "0.1.0",
+  "description": "Sign in to your Dify web app with a browser and use it through magpie's OpenAI-compatible gateway",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib/",
+    "test/",
+    "assets/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "check": "node --check index.mjs && node --check lib/*.mjs",
+    "test": "node --test test/*.test.mjs",
+    "sandbox": "node test/harness.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DarkSoldierDuck/magpie-hduchat-auth.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode",
+    "opencode-plugin",
+    "dify",
+    "browser-auth",
+    "hduchat",
+    "hziee"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "win32"
+  ],
+  "magpie": {
+    "name": "杭电 AI",
+    "summary": {
+      "en": "Browser sign-in for an authorized Dify web app behind aTrust. Includes the HZIEE campus AI; cookies are handled by the plugin.",
+      "zh": "浏览器登录学校 aTrust，自动接管 Dify 网页应用鉴权，默认提供杭电 AI。无需复制 Cookie，无需常驻浏览器。"
+    }
+  }
+}

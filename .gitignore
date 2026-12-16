@@ -1,0 +1,6 @@
+node_modules/
+*.tgz
+.env
+credential.bin
+test-artifacts/
+.DS_Store
