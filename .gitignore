@@ -3,4 +3,5 @@ node_modules/
 .env
 credential.bin
 test-artifacts/
+.claude/
 .DS_Store
