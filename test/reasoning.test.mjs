@@ -46,6 +46,30 @@ test('think markers split between deltas are not sent as reply', () => {
   assert.equal(result.reasoning, '分析')
 })
 
+test('tagged analysis streams immediately and content streams after closing', () => {
+  const parser = new ReasoningParser()
+  assert.deepEqual(parser.push('<think>先分析'), { reasoning: '先分析', content: '' })
+  assert.deepEqual(parser.push('再分析'), { reasoning: '再分析', content: '' })
+  assert.deepEqual(parser.push('。</think>第一'), { reasoning: '。', content: '第一' })
+  assert.deepEqual(parser.push('句。第二'), { reasoning: '', content: '句。第二' })
+  assert.deepEqual(parser.push('句。'), { reasoning: '', content: '句。' })
+})
+
+test('partial opening and closing tags do not emit literal marker text', () => {
+  const parser = new ReasoningParser()
+  assert.deepEqual(parser.push('<th'), { reasoning: '', content: '' })
+  assert.deepEqual(parser.push('ink>分析</de'), { reasoning: '分析', content: '' })
+  assert.deepEqual(parser.push('tails>回复'), { reasoning: '', content: '回复' })
+})
+
+test('unmarked analysis becomes live content immediately after closing tag', () => {
+  const parser = new ReasoningParser()
+  assert.deepEqual(parser.push('分析一'), { reasoning: '', content: '' })
+  assert.deepEqual(parser.push('分析二</de'), { reasoning: '分析一分析二', content: '' })
+  assert.deepEqual(parser.push('tails>第一'), { reasoning: '', content: '第一' })
+  assert.deepEqual(parser.push('句第二句'), { reasoning: '', content: '句第二句' })
+})
+
 test('usage covers reasoning and reply with finite counts', () => {
   const usage = estimateUsage('用户的问题', '最终回复', '分析过程')
   assert.ok(usage.prompt_tokens > 0)
