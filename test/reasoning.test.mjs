@@ -25,6 +25,21 @@ test('unclosed details from the web model does not hide the final answer', () =>
   assert.equal(result.reasoning, '用户询问模型。')
 })
 
+test('unmarked analysis fragmented before details stays reasoning', () => {
+  const parts = []
+  const text = 'The user said hello (Hello).\nI should respond politely in Chinese.\n</details>\n\n你好！'
+  for (let i = 0; i < text.length; i += 3) parts.push(text.slice(i, i + 3))
+  const result = parse(parts)
+  assert.equal(result.content, '你好！')
+  assert.equal(result.reasoning, 'The user said hello (Hello).\nI should respond politely in Chinese.\n')
+})
+
+test('a complete closing details tag separates preceding analysis', () => {
+  const result = parse(['The user said hello.', '</details>', '\n\n你好！'])
+  assert.equal(result.content, '你好！')
+  assert.equal(result.reasoning, 'The user said hello.')
+})
+
 test('think markers split between deltas are not sent as reply', () => {
   const result = parse(['<th', 'ink>分析', '</think>', '最终回复'])
   assert.equal(result.content, '最终回复')
