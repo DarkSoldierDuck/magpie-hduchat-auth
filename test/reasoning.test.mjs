@@ -77,6 +77,22 @@ test('a stable analysis opening streams as thinking without a closing tag', () =
   assert.equal(first.content, '')
 })
 
+test('an English thinking opening split into single characters stays reasoning', () => {
+  const parser = new ReasoningParser()
+  let reasoning = ''
+  let content = ''
+  for (const char of "Here's a thinking process:\n\n1. Analyze the request\n\n") {
+    const delta = parser.push(char)
+    reasoning += delta.reasoning
+    content += delta.content
+  }
+  const end = parser.finish()
+  reasoning += end.reasoning
+  content += end.content
+  assert.equal(content, '')
+  assert.match(reasoning, /Analyze the request/)
+})
+
 test('a continuation analysis beginning with 用户连续 streams as thinking', () => {
   const parser = new ReasoningParser()
   const first = parser.push('用户连续三次发送“继续”，但当前会话没有上下文表明之前在进行什么任务。')
