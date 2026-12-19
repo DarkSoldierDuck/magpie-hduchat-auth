@@ -77,6 +77,13 @@ test('a stable analysis opening streams as thinking without a closing tag', () =
   assert.equal(first.content, '')
 })
 
+test('a continuation analysis beginning with 用户连续 streams as thinking', () => {
+  const parser = new ReasoningParser()
+  const first = parser.push('用户连续三次发送“继续”，但当前会话没有上下文表明之前在进行什么任务。')
+  assert.match(first.reasoning, /^用户连续/)
+  assert.equal(first.content, '')
+})
+
 test('a normal opening streams as content without waiting for a closing tag', () => {
   const parser = new ReasoningParser()
   const first = parser.push('你好！这是一个普通回答，不需要任何分析过程。')
