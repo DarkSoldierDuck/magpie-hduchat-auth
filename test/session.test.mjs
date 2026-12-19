@@ -39,5 +39,5 @@ test('session without saved automatic login reports the required login method', 
   await saveCredential({ session: 'expired-session', appCode: 'mock-app-code' })
   const { createLogin } = await import('../lib/login.mjs')
   const renew = createLogin({ options: {} })
-  await assert.rejects(renew(), /自动重新登录（加密保存密码）/)
+  await assert.rejects(renew(), /学校账号密码登录（自动续期）/)
 })
