@@ -14,11 +14,11 @@ export default async function HduchatPlugin(input, options = {}) {
   const renew = createLogin({ options })
   const auth = {
     provider: 'hduchat', icon, maxConcurrency: 1,
-    methods: ['学校账号密码登录', '自动重新登录（加密保存密码）', '浏览器手动登录（验证码）'].map(label => ({
+    methods: ['学校账号密码登录（自动续期）', '浏览器手动登录（验证码）'].map(label => ({
       type: 'oauth', label,
       prompts: label === '浏览器手动登录（验证码）' ? [] : [
         { type: 'text', key: 'username', message: '学校上网账号（I-XG）', placeholder: '请输入账号', validate: v => v?.trim() ? undefined : '请输入学校上网账号。' },
-        { type: 'password', key: 'password', message: '学校上网密码', placeholder: label.startsWith('自动') ? '使用 Windows 当前用户加密保存，用于自动恢复' : '仅用于本次学校登录，不会保存', validate: v => v ? undefined : '请输入密码。' },
+        { type: 'password', key: 'password', message: '学校上网密码', placeholder: '使用 Windows 当前用户加密保存，会话失效时自动重新登录', validate: v => v ? undefined : '请输入密码。' },
       ],
       async authorize(inputs) {
         const automatic = label !== '浏览器手动登录（验证码）'
@@ -43,11 +43,9 @@ export default async function HduchatPlugin(input, options = {}) {
           async callback(_code, { signal: callbackSignal } = {}) {
             try {
               const credential = await login
-              const saved = label.startsWith('自动')
+              const saved = automatic
                 ? { ...credential, username: inputs.username, password: inputs.password, autoLogin: true }
-                : label === '学校账号密码登录'
-                  ? { ...credential, autoLogin: false, username: '', password: '' }
-                  : { ...await loadCredential(), ...credential }
+                : { ...await loadCredential(), ...credential }
               await saveCredential(saved)
               await createSession({ options, fetch: input.magpie?.fetch, renew }).status()
               return { type: 'success', key: 'browser-login', access: 'browser-session', refresh: '', expires: 0, accountId: '杭电账号', metadata: { name: '杭电账号' } }
