@@ -64,10 +64,24 @@ test('partial opening and closing tags do not emit literal marker text', () => {
 
 test('unmarked analysis becomes live content immediately after closing tag', () => {
   const parser = new ReasoningParser()
-  assert.deepEqual(parser.push('分析一'), { reasoning: '', content: '' })
-  assert.deepEqual(parser.push('分析二</de'), { reasoning: '分析一分析二', content: '' })
+  assert.deepEqual(parser.push('用户问这是什么'), { reasoning: '用户问这是什么', content: '' })
+  assert.deepEqual(parser.push('意思，需要分析。</de'), { reasoning: '意思，需要分析。', content: '' })
   assert.deepEqual(parser.push('tails>第一'), { reasoning: '', content: '第一' })
   assert.deepEqual(parser.push('句第二句'), { reasoning: '', content: '句第二句' })
+})
+
+test('a stable analysis opening streams as thinking without a closing tag', () => {
+  const parser = new ReasoningParser()
+  const first = parser.push('用户问“你好”是什么意思，我应该先分析一下用户意图。')
+  assert.match(first.reasoning, /^用户问/)
+  assert.equal(first.content, '')
+})
+
+test('a normal opening streams as content without waiting for a closing tag', () => {
+  const parser = new ReasoningParser()
+  const first = parser.push('你好！这是一个普通回答，不需要任何分析过程。')
+  assert.equal(first.reasoning, '')
+  assert.match(first.content, /^你好！/)
 })
 
 test('usage covers reasoning and reply with finite counts', () => {
