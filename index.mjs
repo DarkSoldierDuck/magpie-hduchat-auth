@@ -8,7 +8,7 @@ import { safeError } from './lib/sanitize.mjs'
 import { ProviderError, errorResponse } from './lib/errors.mjs'
 import { createLogin } from './lib/login.mjs'
 import { clearAllSecrets } from './lib/secrets.mjs'
-import { getAtrustStatus, atrustMessage } from './lib/atrust.mjs'
+import { getAtrustStatus, atrustMessage, ensureAtrustConnected } from './lib/atrust.mjs'
 
 const icon = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1456d9"/><path d="M17 17h10v12h10V17h10V17h10v30H37V37H27v10H17z" fill="white"/><circle cx="49" cy="15" r="5" fill="#7ee8cf"/></svg>').toString('base64')
 
@@ -26,22 +26,24 @@ export default async function HduchatPlugin(input, options = {}) {
       ],
       async authorize(inputs) {
         const automatic = label !== '浏览器手动登录（验证码）'
-        const browser = await openBrowser({ options: config })
         // authorize() and callback() are separate HTTP requests. Neither request's
         // abort signal may cancel the browser login while Magpie polls the callback.
+        let browser
         const login = (async () => {
           try {
+            if (automatic) await ensureAtrustConnected({ username: inputs.username, password: inputs.password })
+            browser = await openBrowser({ options: config })
             if (automatic) await submitSchoolLogin(browser, inputs)
             return await waitForApplication(browser, { appPath: '/chat' })
           } catch (error) {
-            await browser.cleanup()
+            await browser?.cleanup()
             throw error
           }
         })()
         login.catch(() => {})
         return {
           instructions: automatic
-            ? '请在临时浏览器中完成验证码；进入 AI 页面后会自动完成登录。'
+            ? '插件会自动连接 aTrust，并在临时浏览器中完成登录；如出现验证码或二次验证，请在桌面端或临时浏览器中完成。'
             : '请在临时浏览器中完成学校登录；进入 AI 页面后会自动完成。',
           method: 'auto',
           async callback(_code, { signal: callbackSignal } = {}) {
@@ -54,7 +56,7 @@ export default async function HduchatPlugin(input, options = {}) {
               await session.status()
               return { type: 'success', key: 'browser-login', access: 'browser-session', refresh: '', expires: 0, accountId: '杭电账号', metadata: { name: '杭电账号' } }
             } catch (e) { return { type: 'failed', error: safeError(e) } }
-            finally { await browser.cleanup() }
+            finally { await browser?.cleanup() }
           },
         }
       },
