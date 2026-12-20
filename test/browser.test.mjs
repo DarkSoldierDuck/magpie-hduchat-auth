@@ -9,7 +9,20 @@ test('one isolated browser fills a form without id/name and follows navigation',
   let browser
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end(`<!doctype html><input id="account" placeholder="请输入账号"><input type="password" placeholder="请输入密码"><input type="checkbox" id="agree"><button id="login" onclick="document.body.dataset.done='yes'">登录</button>`)
+    res.end(`<!doctype html>
+      <div class="hidden-box"><input><input type="password"></div>
+      <label class="ix-checkbox"><input type="checkbox" id="agree" style="opacity:0"></label>
+      <input id="account" placeholder="请输入账号"><input type="password" id="password" placeholder="请输入密码">
+      <button id="login" type="submit" disabled onclick="document.body.dataset.done='yes';return false">登录</button>
+      <script>
+        const sync = () => {
+          const ready = document.querySelector('#account').value && document.querySelector('#password').value && document.querySelector('#agree').checked;
+          document.querySelector('#login').disabled = !ready;
+        };
+        document.querySelector('#agree').addEventListener('change', () => setTimeout(sync, 80));
+        document.querySelector('#account').addEventListener('input', () => setTimeout(sync, 80));
+        document.querySelector('#password').addEventListener('input', () => setTimeout(sync, 80));
+      </script>`)
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))

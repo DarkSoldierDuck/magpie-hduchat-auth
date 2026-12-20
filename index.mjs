@@ -1,17 +1,19 @@
 import { normalizeOptions } from './lib/options.mjs'
-import { saveCredential, loadCredential, clearCredential } from './lib/vault.mjs'
+import { saveCredential, loadCredential } from './lib/vault.mjs'
 import { openBrowser } from './lib/browser.mjs'
 import { waitForApplication, submitSchoolLogin } from './lib/browser-login.mjs'
 import { createSession } from './lib/session.mjs'
 import { chat } from './lib/chat.mjs'
 import { safeError } from './lib/sanitize.mjs'
+import { errorResponse } from './lib/errors.mjs'
 import { createLogin } from './lib/login.mjs'
 
 const icon = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1456d9"/><path d="M17 17h10v12h10V17h10V17h10v30H37V37H27v10H17z" fill="white"/><circle cx="49" cy="15" r="5" fill="#7ee8cf"/></svg>').toString('base64')
 
 export default async function HduchatPlugin(input, options = {}) {
   const config = normalizeOptions(options)
-  const renew = createLogin({ options })
+  const renew = createLogin({ options: config })
+  const session = createSession({ options, fetch: input.magpie?.fetch, renew })
   const auth = {
     provider: 'hduchat', icon, maxConcurrency: 1,
     methods: ['学校账号密码登录（自动续期）', '浏览器手动登录（验证码）'].map(label => ({
@@ -47,7 +49,7 @@ export default async function HduchatPlugin(input, options = {}) {
                 ? { ...credential, username: inputs.username, password: inputs.password, autoLogin: true }
                 : { ...await loadCredential(), ...credential }
               await saveCredential(saved)
-              await createSession({ options, fetch: input.magpie?.fetch, renew }).status()
+              await session.status()
               return { type: 'success', key: 'browser-login', access: 'browser-session', refresh: '', expires: 0, accountId: '杭电账号', metadata: { name: '杭电账号' } }
             } catch (e) { return { type: 'failed', error: safeError(e) } }
             finally { await browser.cleanup() }
@@ -60,12 +62,11 @@ export default async function HduchatPlugin(input, options = {}) {
         baseURL: config.baseUrl,
         apiKey: 'browser-session',
         async fetch(url, init) {
-          try { return await chat({ ...init, url }, { options, fetch: input.magpie?.fetch, renew }) }
-          catch (error) { return new Response(JSON.stringify({ error: { message: safeError(error), type: 'api_error' } }), { status: error.status || 502 }) }
+          try { return await chat({ ...init, url }, { options, fetch: input.magpie?.fetch, renew, session }) }
+          catch (error) { return errorResponse(error) }
         },
       }
     },
-    async status() { return { auth: (await createSession({ options, fetch: input.magpie?.fetch, renew }).status()).authenticated ? 'ok' : 'unknown' } },
   }
   return {
     config: async cfg => {
