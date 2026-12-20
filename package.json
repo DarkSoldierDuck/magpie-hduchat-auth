@@ -1,6 +1,6 @@
 {
   "name": "magpie-hduchat-auth",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Sign in to your Dify web app with a browser and use it through magpie's OpenAI-compatible gateway",
   "type": "module",
   "main": "./index.mjs",
