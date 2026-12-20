@@ -88,7 +88,7 @@ test('aTrust status parser reports connected, offline and missing states', () =>
   assert.match(atrustMessage(parseAtrustStatus('')), /未检测到 aTrust/)
 })
 
-test('plugin exposes single-account usage actions and clears local secrets from the action hook', async t => {
+test('plugin exposes multi-account usage actions, skips saved credential prompts, and clears local secrets', async t => {
   const { temp } = setup(t)
   await saveCredential({ session: 'mock-session', appCode: 'mock-app-code', username: 'mock-user', password: 'mock-password', autoLogin: true })
   mkdirSync(join(temp, 'hduchat-login-action'), { recursive: true })
@@ -96,12 +96,18 @@ test('plugin exposes single-account usage actions and clears local secrets from 
   writeFileSync(join(temp, 'hduchat-login-debug.log'), 'synthetic')
 
   const mod = await plugin({})
-  assert.equal(mod.auth.single, true)
+  assert.equal(mod.auth.single, undefined)
+  const auto = mod.auth.methods.find(m => m.label.includes('自动续期'))
+  assert.equal(auto.prompts.every(p => p.condition({}) === false), true)
+  const cfg = {}
+  await mod.config(cfg)
+  assert.equal(cfg.provider.hduchat.name, '杭电信工上网')
   const usage = await mod.auth.usage()
   assert.deepEqual(usage.actions.map(a => a.id), ['clear-local-credentials', 'check-atrust'])
   assert.match(await mod.auth.action(null, null, { id: 'check-atrust' }).then(r => r.message), /aTrust/)
   const result = await mod.auth.action(null, null, { id: 'clear-local-credentials' })
   assert.match(result.message, /已清除/)
+  assert.equal(auto.prompts.every(p => p.condition({}) === true), true)
   assert.equal(await loadCredential(), null)
   assert.equal(existsSync(join(temp, 'hduchat-login-action')), false)
   await assert.rejects(() => mod.auth.action(null, null, { id: 'unknown' }), /未知/)

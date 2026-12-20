@@ -16,24 +16,41 @@ export default async function HduchatPlugin(input, options = {}) {
   const config = normalizeOptions(options)
   const renew = createLogin({ options: config })
   const session = createSession({ options, fetch: input.magpie?.fetch, renew })
+  let savedCred = null
+  try { savedCred = await loadCredential() } catch {}
+  const hasSavedPassword = () => !!(savedCred?.autoLogin && savedCred.username && savedCred.password)
+  const AUTO_LABEL = '学校账号密码登录（自动续期）'
+  const MANUAL_LABEL = '浏览器手动登录（验证码）'
   const auth = {
-    provider: 'hduchat', icon, maxConcurrency: 1, single: true,
-    methods: ['学校账号密码登录（自动续期）', '浏览器手动登录（验证码）'].map(label => ({
+    provider: 'hduchat', icon, maxConcurrency: 1,
+    methods: [AUTO_LABEL, MANUAL_LABEL].map(label => ({
       type: 'oauth', label,
-      prompts: label === '浏览器手动登录（验证码）' ? [] : [
-        { type: 'text', key: 'username', message: '学校上网账号（I-XG）', placeholder: '请输入账号', validate: v => v?.trim() ? undefined : '请输入学校上网账号。' },
-        { type: 'password', key: 'password', message: '学校上网密码', placeholder: '使用 Windows 当前用户加密保存，会话失效时自动重新登录', validate: v => v ? undefined : '请输入密码。' },
+      prompts: label === MANUAL_LABEL ? [] : [
+        { type: 'text', key: 'username', message: '学校上网账号（I-XG）', placeholder: '请输入账号', validate: v => v?.trim() ? undefined : '请输入学校上网账号。', condition: () => !hasSavedPassword() },
+        { type: 'password', key: 'password', message: '学校上网密码', placeholder: '使用 Windows 当前用户加密保存，会话失效时自动重新登录', validate: v => v ? undefined : '请输入密码。', condition: () => !hasSavedPassword() },
       ],
-      async authorize(inputs) {
-        const automatic = label !== '浏览器手动登录（验证码）'
+      async authorize(inputs = {}, signInContext = {}) {
+        const automatic = label !== MANUAL_LABEL
+        let username = inputs?.username
+        let password = inputs?.password
+        if (automatic && (!username || !password)) {
+          const credential = await loadCredential().catch(() => null) || savedCred
+          if (credential?.autoLogin && credential.username && credential.password) {
+            username = credential.username
+            password = credential.password
+          } else {
+            throw new ProviderError('本机没有保存学校账号密码，请输入账号密码登录。', { status: 401 })
+          }
+        }
+        const school = { username, password }
         // authorize() and callback() are separate HTTP requests. Neither request's
         // abort signal may cancel the browser login while Magpie polls the callback.
         let browser
         const login = (async () => {
           try {
-            if (automatic) await ensureAtrustConnected({ username: inputs.username, password: inputs.password })
+            if (automatic) await ensureAtrustConnected(school)
             browser = await openBrowser({ options: config })
-            if (automatic) await submitSchoolLogin(browser, inputs)
+            if (automatic) await submitSchoolLogin(browser, school)
             return await waitForApplication(browser, { appPath: '/chat' })
           } catch (error) {
             await browser?.cleanup()
@@ -43,16 +60,17 @@ export default async function HduchatPlugin(input, options = {}) {
         login.catch(() => {})
         return {
           instructions: automatic
-            ? '插件会自动连接 aTrust，并在临时浏览器中完成登录；如出现验证码或二次验证，请在桌面端或临时浏览器中完成。'
+            ? (signInContext?.account && !inputs?.username ? '将使用本机保存的学校账号密码自动重新登录 aTrust 和杭电 AI。' : '插件会自动连接 aTrust，并在临时浏览器中完成登录；如出现验证码或二次验证，请在桌面端或临时浏览器中完成。')
             : '请在临时浏览器中完成学校登录；进入 AI 页面后会自动完成。',
           method: 'auto',
           async callback(_code, { signal: callbackSignal } = {}) {
             try {
               const credential = await login
               const saved = automatic
-                ? { ...credential, username: inputs.username, password: inputs.password, autoLogin: true }
+                ? { ...credential, username: school.username, password: school.password, autoLogin: true }
                 : { ...await loadCredential(), ...credential }
               await saveCredential(saved)
+              savedCred = saved
               await session.status()
               return { type: 'success', key: 'browser-login', access: 'browser-session', refresh: '', expires: 0, accountId: '杭电账号', metadata: { name: '杭电账号' } }
             } catch (e) { return { type: 'failed', error: safeError(e) } }
@@ -97,6 +115,7 @@ export default async function HduchatPlugin(input, options = {}) {
     async action(getAuth, provider, { id } = {}) {
       if (id === 'clear-local-credentials') {
         const report = await clearAllSecrets({ session, login: renew })
+        savedCred = null
         return {
           message: report.ok
             ? `已清除本机凭据与密钥缓存（删除 ${report.removed.length} 项）。如需同时移除 Magpie 登录态，请退出/删除该账号。`
@@ -110,7 +129,7 @@ export default async function HduchatPlugin(input, options = {}) {
   return {
     config: async cfg => {
       cfg.provider ??= {}
-      cfg.provider.hduchat = { name: '杭电 AI（网页登录）', npm: '@ai-sdk/openai-compatible', api: config.baseUrl }
+      cfg.provider.hduchat = { name: '杭电信工上网', npm: '@ai-sdk/openai-compatible', api: config.baseUrl }
     },
     auth,
     provider: {
