@@ -97,8 +97,9 @@ test('plugin exposes multi-account usage actions, skips saved credential prompts
 
   const mod = await plugin({})
   assert.equal(mod.auth.single, undefined)
-  const auto = mod.auth.methods.find(m => m.label.includes('自动续期'))
-  assert.equal(auto.prompts.every(p => p.condition({}) === false), true)
+  assert.equal(mod.auth.methods.length, 1)
+  const method = mod.auth.methods[0]
+  assert.equal(method.prompts.every(p => p.condition({ loginMode: 'auto' }) === false), true)
   const cfg = {}
   await mod.config(cfg)
   assert.equal(cfg.provider.hduchat.name, '杭电信工上网')
@@ -107,7 +108,9 @@ test('plugin exposes multi-account usage actions, skips saved credential prompts
   assert.match(await mod.auth.action(null, null, { id: 'check-atrust' }).then(r => r.message), /aTrust/)
   const result = await mod.auth.action(null, null, { id: 'clear-local-credentials' })
   assert.match(result.message, /已清除/)
-  assert.equal(auto.prompts.every(p => p.condition({}) === true), true)
+  assert.equal(method.prompts[0].condition({}) === true, true)
+  assert.equal(method.prompts[1].condition({ loginMode: 'auto' }) === true, true)
+  assert.equal(method.prompts[1].condition({ loginMode: 'manual' }) === false, true)
   assert.equal(await loadCredential(), null)
   assert.equal(existsSync(join(temp, 'hduchat-login-action')), false)
   await assert.rejects(() => mod.auth.action(null, null, { id: 'unknown' }), /未知/)

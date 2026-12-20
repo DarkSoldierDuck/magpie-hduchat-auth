@@ -19,18 +19,24 @@ export default async function HduchatPlugin(input, options = {}) {
   let savedCred = null
   try { savedCred = await loadCredential() } catch {}
   const hasSavedPassword = () => !!(savedCred?.autoLogin && savedCred.username && savedCred.password)
-  const AUTO_LABEL = '学校账号密码登录（自动续期）'
-  const MANUAL_LABEL = '浏览器手动登录（验证码）'
   const auth = {
     provider: 'hduchat', icon, maxConcurrency: 1,
-    methods: [AUTO_LABEL, MANUAL_LABEL].map(label => ({
-      type: 'oauth', label,
-      prompts: label === MANUAL_LABEL ? [] : [
-        { type: 'text', key: 'username', message: '学校上网账号（I-XG）', placeholder: '请输入账号', validate: v => v?.trim() ? undefined : '请输入学校上网账号。', condition: () => !hasSavedPassword() },
-        { type: 'password', key: 'password', message: '学校上网密码', placeholder: '使用 Windows 当前用户加密保存，会话失效时自动重新登录', validate: v => v ? undefined : '请输入密码。', condition: () => !hasSavedPassword() },
+    methods: [{
+      type: 'oauth', label: '登录杭电信工上网',
+      prompts: [
+        {
+          type: 'select', key: 'loginMode', message: '选择登录方式',
+          options: [
+            { label: '学校账号密码登录（自动续期）', value: 'auto', hint: '自动写入学校账号密码并恢复会话' },
+            { label: '浏览器手动登录（验证码）', value: 'manual', hint: '遇到验证码或二次验证时使用' },
+          ],
+          condition: () => !hasSavedPassword(),
+        },
+        { type: 'text', key: 'username', message: '学校上网账号（I-XG）', placeholder: '请输入账号', validate: v => v?.trim() ? undefined : '请输入学校上网账号。', condition: inputs => inputs?.loginMode !== 'manual' && !hasSavedPassword() },
+        { type: 'password', key: 'password', message: '学校上网密码', placeholder: '使用 Windows 当前用户加密保存，会话失效时自动重新登录', validate: v => v ? undefined : '请输入密码。', condition: inputs => inputs?.loginMode !== 'manual' && !hasSavedPassword() },
       ],
       async authorize(inputs = {}, signInContext = {}) {
-        const automatic = label !== MANUAL_LABEL
+        const automatic = inputs?.loginMode !== 'manual'
         let username = inputs?.username
         let password = inputs?.password
         if (automatic && (!username || !password)) {
@@ -60,7 +66,7 @@ export default async function HduchatPlugin(input, options = {}) {
         login.catch(() => {})
         return {
           instructions: automatic
-            ? (signInContext?.account && !inputs?.username ? '将使用本机保存的学校账号密码自动重新登录 aTrust 和杭电 AI。' : '插件会自动连接 aTrust，并在临时浏览器中完成登录；如出现验证码或二次验证，请在桌面端或临时浏览器中完成。')
+            ? (signInContext?.account && !inputs?.username ? '将使用本机保存的学校账号密码自动重新登录 aTrust 和杭电 AI。' : '插件会自动连接 aTrust，并在临时浏览器中完成登录；如出现验证码或二次验证，请在登录弹窗中取消并清除本机凭据后选择手动登录。')
             : '请在临时浏览器中完成学校登录；进入 AI 页面后会自动完成。',
           method: 'auto',
           async callback(_code, { signal: callbackSignal } = {}) {
@@ -78,7 +84,7 @@ export default async function HduchatPlugin(input, options = {}) {
           },
         }
       },
-    })),
+    }],
     async loader(getAuth) {
       return {
         baseURL: config.baseUrl,
