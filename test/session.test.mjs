@@ -34,6 +34,62 @@ test('expired web session renews once and retries passport', async t => {
   assert.equal(requests, 2)
 })
 
+test('gateway redirect challenge renews once and retries passport', async t => {
+  await credentials(t)
+  await saveCredential({ session: 'expired-session', appCode: 'mock-app-code' })
+  let renewals = 0
+  let requests = 0
+  const client = createSession({
+    fetch: async (url, init) => {
+      requests++
+      assert.equal(init.redirect, 'manual')
+      if (requests === 1) return new Response(null, { status: 302, headers: { location: 'https://vpn.hziee.edu.cn/controller/v1/public/verify' } })
+      assert.equal(requests, 2)
+      assert.equal(init.headers.get('Cookie'), 'sdp_app_session-443=fresh-session')
+      return Response.json({ access_token: 'new-token' })
+    },
+    renew: async () => {
+      renewals++
+      await saveCredential({ session: 'fresh-session', appCode: 'mock-app-code' })
+    },
+  })
+  assert.equal(await client.getToken(), 'new-token')
+  assert.equal(renewals, 1)
+  assert.equal(requests, 2)
+})
+
+test('chat retries with a fresh bearer token after session renewal', async t => {
+  await credentials(t)
+  await saveCredential({ session: 'expired-session', appCode: 'mock-app-code', autoLogin: true, username: 'mock', password: 'mock' })
+  let renewals = 0
+  let chats = 0
+  const seen = []
+  const client = createSession({
+    fetch: async (url, init) => {
+      const cookie = init.headers.get('Cookie')
+      seen.push(cookie)
+      if (url.endsWith('/api/passport')) {
+        return Response.json({ access_token: cookie.includes('fresh-session') ? 'fresh-token' : 'old-token' })
+      }
+      chats++
+      assert.equal(url.endsWith('/api/chat-messages'), true)
+      if (chats === 1) return new Response('', { status: 401 })
+      assert.equal(cookie, 'sdp_app_session-443=fresh-session')
+      assert.equal(init.headers.get('Authorization'), 'Bearer fresh-token')
+      return new Response('data: {"event":"message","answer":"ok"}\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    },
+    renew: async () => {
+      renewals++
+      await saveCredential({ session: 'fresh-session', appCode: 'mock-app-code', autoLogin: true, username: 'mock', password: 'mock' })
+    },
+  })
+  const res = await client.chat('hello')
+  assert.equal(res.status, 200)
+  assert.equal(renewals, 1)
+  assert.equal(chats, 2)
+  assert.ok(seen.includes('sdp_app_session-443=fresh-session'))
+})
+
 test('session without saved automatic login reports the required login method', async t => {
   await credentials(t)
   await saveCredential({ session: 'expired-session', appCode: 'mock-app-code' })
