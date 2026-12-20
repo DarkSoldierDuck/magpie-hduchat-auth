@@ -119,7 +119,7 @@ export default async function HduchatPlugin(input, options = {}) {
         id: 'hduchat', providerID: 'hduchat', name: '杭电 AI',
         api: { id: 'hduchat', providerID: 'hduchat', npm: '@ai-sdk/openai-compatible', url: config.baseUrl },
         cost: { input: 0, output: 0 }, limit: { context: 128000, output: 8192 },
-        capabilities: { temperature: false, reasoning: true, attachment: false, toolcall: false, input: { text: true, audio: false, image: false, video: false, pdf: false }, output: { text: true, audio: false, image: false } },
+        capabilities: { temperature: false, reasoning: true, attachment: false, toolcall: true, input: { text: true, audio: false, image: false, video: false, pdf: false }, output: { text: true, audio: false, image: false } },
         variants: { high: { reasoningEffort: 'high' } },
       } }),
     },
