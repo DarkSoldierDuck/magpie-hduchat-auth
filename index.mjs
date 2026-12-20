@@ -5,8 +5,10 @@ import { waitForApplication, submitSchoolLogin } from './lib/browser-login.mjs'
 import { createSession } from './lib/session.mjs'
 import { chat } from './lib/chat.mjs'
 import { safeError } from './lib/sanitize.mjs'
-import { errorResponse } from './lib/errors.mjs'
+import { ProviderError, errorResponse } from './lib/errors.mjs'
 import { createLogin } from './lib/login.mjs'
+import { clearAllSecrets } from './lib/secrets.mjs'
+import { getAtrustStatus, atrustMessage } from './lib/atrust.mjs'
 
 const icon = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1456d9"/><path d="M17 17h10v12h10V17h10V17h10v30H37V37H27v10H17z" fill="white"/><circle cx="49" cy="15" r="5" fill="#7ee8cf"/></svg>').toString('base64')
 
@@ -15,7 +17,7 @@ export default async function HduchatPlugin(input, options = {}) {
   const renew = createLogin({ options: config })
   const session = createSession({ options, fetch: input.magpie?.fetch, renew })
   const auth = {
-    provider: 'hduchat', icon, maxConcurrency: 1,
+    provider: 'hduchat', icon, maxConcurrency: 1, single: true,
     methods: ['学校账号密码登录（自动续期）', '浏览器手动登录（验证码）'].map(label => ({
       type: 'oauth', label,
       prompts: label === '浏览器手动登录（验证码）' ? [] : [
@@ -66,6 +68,41 @@ export default async function HduchatPlugin(input, options = {}) {
           catch (error) { return errorResponse(error) }
         },
       }
+    },
+    async usage() {
+      const credential = await loadCredential()
+      return {
+        plan: credential?.autoLogin ? '本机已保存账号密码与会话（DPAPI）' : credential ? '本机已保存浏览器会话（DPAPI）' : '本机未保存凭据',
+        user: '杭电账号',
+        error: credential ? '' : '本机未保存凭据',
+        signIn: credential ? 'kept' : 'expired',
+        actions: [
+          {
+            id: 'clear-local-credentials',
+            label: '清除本机凭据',
+            confirm: '将删除本机 credential.bin、临时浏览器配置、调试日志和内存令牌；之后需要重新登录。',
+            labels: { en: 'Clear local credentials' },
+            confirms: { en: 'This removes credential.bin, temporary browser profiles, debug logs, and in-memory tokens. You will need to sign in again.' },
+          },
+          {
+            id: 'check-atrust',
+            label: '检查 aTrust 状态',
+            labels: { en: 'Check aTrust status' },
+          },
+        ],
+      }
+    },
+    async action(getAuth, provider, { id } = {}) {
+      if (id === 'clear-local-credentials') {
+        const report = await clearAllSecrets({ session, login: renew })
+        return {
+          message: report.ok
+            ? `已清除本机凭据与密钥缓存（删除 ${report.removed.length} 项）。如需同时移除 Magpie 登录态，请退出/删除该账号。`
+            : `已清除大部分本机凭据，但仍有 ${report.leftovers.length} 项被占用，请关闭相关程序后重试。`,
+        }
+      }
+      if (id === 'check-atrust') return { message: atrustMessage(await getAtrustStatus()) }
+      throw new ProviderError('未知的插件操作。', { status: 400 })
     },
   }
   return {

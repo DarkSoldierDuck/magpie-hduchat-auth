@@ -7,6 +7,7 @@
   "files": [
     "index.mjs",
     "lib/",
+    "scripts/",
     "test/",
     "assets/",
     "README.md",
@@ -15,6 +16,7 @@
   "scripts": {
     "check": "node --check index.mjs && node --check lib/*.mjs",
     "test": "node --test test/*.test.mjs",
+    "clear-secrets": "node scripts/clear-secrets.mjs",
     "sandbox": "node test/harness.mjs"
   },
   "repository": {
