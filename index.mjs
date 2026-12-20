@@ -55,7 +55,7 @@ export default async function HduchatPlugin(input, options = {}) {
         const login = (async () => {
           try {
             if (automatic) await ensureAtrustConnected(school)
-            browser = await openBrowser({ options: config })
+            browser = await openBrowser({ options: config, headless: automatic })
             if (automatic) await submitSchoolLogin(browser, school)
             return await waitForApplication(browser, { appPath: '/chat' })
           } catch (error) {
@@ -97,11 +97,14 @@ export default async function HduchatPlugin(input, options = {}) {
     },
     async usage() {
       const credential = await loadCredential()
+      const hasSession = !!credential?.session
       return {
-        plan: credential?.autoLogin ? '本机已保存账号密码与会话（DPAPI）' : credential ? '本机已保存浏览器会话（DPAPI）' : '本机未保存凭据',
+        plan: credential?.autoLogin
+          ? (hasSession ? '本机已保存账号密码与会话（DPAPI）' : '本机已保存账号密码（DPAPI），会话已失效')
+          : credential?.session ? '本机已保存浏览器会话（DPAPI）' : '本机未保存凭据',
         user: '杭电账号',
-        error: credential ? '' : '本机未保存凭据',
-        signIn: credential ? 'kept' : 'expired',
+        error: hasSession ? '' : credential?.autoLogin ? '会话已失效，点击「重新登录」可用已保存账号密码自动登录。' : '本机未保存凭据',
+        signIn: hasSession ? 'kept' : 'expired',
         actions: [
           {
             id: 'clear-local-credentials',
