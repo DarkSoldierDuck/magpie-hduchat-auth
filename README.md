@@ -8,7 +8,7 @@
 - 对话时纯 HTTP 调用 Dify，不启动浏览器，不要求运行 aTrust 客户端。
 - 账号密码使用 Windows 当前用户 DPAPI 加密保存；会话失效时自动打开临时浏览器重新登录并重试。学校要求验证码时仍需人工登录。
 - 单一 Magpie 账号：插件设置 `single: true`，账号密码、网页会话、Dify token 缓存都只归属同一份 `credential.bin` 记录，不再产生第二个账号条目。
-- aTrust 桌面端仅做只读状态检测（`aTrustService` / `aTrustVNIC`），并在登录超时时提示；Sangfor aTrust 没有公开的账号密码 CLI/协议/RPC 登录接口，会话也与浏览器隔离，因此插件不会用 UI 自动化操作 aTrust 客户端，也不会绕过其验证码或二次验证。
+- 登录前会只读检测 aTrust 状态（`aTrustService` / `aTrustVNIC`）；未连接时，插件用已保存的学校账号密码自动唤起 aTrust 桌面端完成登录，等虚拟网卡 Up 后再打开临时浏览器。若 aTrust 要求图形验证码、短信/TOTP 或可信设备验证，插件会停止并提示在 aTrust 桌面端人工完成，不会绕过验证。
 - 不保存密码的纯浏览器手动登录仍可用，但会话过期后需重新登录。
 - 支持在 Magpie 账号卡片点击「清除本机凭据」彻底删除本地密钥（见下方“删除账号与清除密钥”）。
 - 支持流式 / 非流式聊天，通过 Magpie 给 Claude Code、Codex 等客户端使用。
@@ -26,17 +26,17 @@ magpie plugin add magpie-hduchat-auth
 
 安装后打开 **Plugins → 杭电 AI → 登录**，选择“学校账号密码登录”。如果学校要求验证码或二次验证，改用“浏览器手动登录（验证码）”。
 
-要求：Windows、Chrome 或 Edge。学校账号登录后使用网页会话，无需保持 aTrust 客户端运行。若学校网关要求先连接 aTrust 隧道，请手动打开并连接 aTrust 桌面端；插件只检测其状态，不自动提交 aTrust 登录，也不替代网页 Dify 会话。当前版本仅实现文本对话；不支持文件上传和工具调用。使用需遵守学校服务的授权范围和使用规则；这是社区插件，与学校或 Magpie 官方无关。
+要求：Windows、Chrome 或 Edge。学校账号登录后使用网页会话，日常对话无需保持 aTrust 客户端运行；仅当会话失效需要重新登录、且 aTrust 未连接时，插件会用已保存的凭据自动登录 aTrust 桌面端，再通过临时浏览器的学校门户单点登录恢复会话。当前版本仅实现文本对话；不支持文件上传和工具调用。使用需遵守学校服务的授权范围和使用规则；这是社区插件，与学校或 Magpie 官方无关。
 
 ## aTrust 桌面端说明
 
-插件已评估过 Sangfor aTrust 桌面端（本机 2.5.16.20）：其命令行/协议仅负责拉起托盘，本地 HTTP/Thrift RPC 只有状态查询、隧道与注销方法，没有“提交账号密码登录”的公开入口；Electron 托盘禁止远程调试，且自带 Chromium 配置目录与浏览器隔离，无法把 aTrust 登录态直接变成 Dify 的 `sdp_app_session-443` 会话。托盘内登录同样会遇到图形验证码、短信/TOTP 或可信设备验证。
+Sangfor aTrust 桌面端（本机 2.5.16.20）没有公开的账号密码 CLI/协议/RPC 登录接口：本地 HTTP/Thrift RPC 只有状态查询、隧道与注销方法，Electron 托盘也禁止远程调试。因此插件通过桌面 UI 自动化完成登录：
 
-因此本插件不实现高风险且不可靠的 UIA 自动填表，而是：
-
-- 登录前与账号操作中只读检测 `aTrustService` 与 `aTrustVNIC` 状态；
-- 账号卡片提供「检查 aTrust 状态」按钮；
-- 如页面加载超时且 aTrust 未连接，提示先手动连接 aTrust。
+- 登录前与账号操作中只读检测 `aTrustService` 与 `aTrustVNIC` 状态，账号卡片也提供「检查 aTrust 状态」按钮；
+- 未连接时，插件把已保存的账号密码经标准输入交给 `scripts/atrust-login.ps1`（不经过命令行参数、不写入日志），由脚本唤起 aTrust 登录窗口、填写凭据并提交，然后等待 `aTrustVNIC` 变为 Up；
+- aTrust 连接后，临时浏览器打开学校门户，页面脚本检测到本机 aTrust 后会自动跳转到 `/chat/<appCode>`，插件随后接管 `sdp_app_session-443` 会话；
+- 如果 aTrust 要求图形验证码、短信/TOTP 或可信设备验证，脚本会超时并提示在 aTrust 桌面端人工完成验证，插件不会绕过这些验证；
+- aTrust 登录窗口布局随版本变化时自动填写可能失效，此时请在 aTrust 桌面端手动登录一次。
 
 ## 删除账号与清除密钥
 
