@@ -44,3 +44,94 @@ test('one isolated browser fills a form without id/name and follows navigation',
     assert.ok(initialSocket)
   } finally { await browser?.cleanup() }
 })
+
+const loginFormHtml = `<div class="hidden-box"><input><input type="password"></div>
+  <label class="ix-checkbox"><input type="checkbox" id="agree" style="opacity:0"></label>
+  <input id="account" placeholder="请输入账号"><input type="password" id="password" placeholder="请输入密码">
+  <button id="login" type="button" onclick="fetch('/submitted');return false">登录</button>`
+
+test('aTrust portal auto-redirect is awaited and refreshed before submitting the form', { timeout: 30000 }, async t => {
+  let portalHits = 0
+  let submitHits = 0
+  const server = createServer((req, res) => {
+    if (req.url === '/submitted') { submitHits++; res.end('ok'); return }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (req.url === '/portal/') {
+      portalHits++
+      if (portalHits === 1) { res.end(loginFormHtml); return }
+      res.end(`<!doctype html><script>
+        document.cookie = 'sdp_app_session-443=synthetic-auto-session; path=/';
+        location.replace('/chat/auto-app-code');
+      </script>`)
+      return
+    }
+    if (req.url === '/chat/auto-app-code') {
+      res.end(`<!doctype html><script>window.app_code = 'auto-app-code'</script><body>已进入应用</body>`)
+      return
+    }
+    res.statusCode = 404; res.end('not found')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  let browser
+  try {
+    browser = await openBrowser({ options: { loginUrl: `${base}/portal/`, portalUrl: base } })
+    await submitSchoolLogin(browser, { username: 'test-only', password: 'not-a-real-password' }, { ssoGraceMs: 5000, ssoReloadMs: 400 })
+    const credential = await waitForApplication(browser, { appPath: '/chat', timeoutMs: 5000, failOnCaptcha: true, portalReloadMs: 400 })
+    assert.equal(credential.appCode, 'auto-app-code')
+    assert.equal(credential.session, 'synthetic-auto-session')
+    assert.ok(portalHits >= 2)
+    assert.equal(submitHits, 0)
+  } finally { await browser?.cleanup() }
+})
+
+test('waitForApplication refreshes a portal login page until aTrust auto-redirects', { timeout: 30000 }, async t => {
+  let portalHits = 0
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (req.url === '/portal/wait/') {
+      portalHits++
+      if (portalHits <= 2) { res.end(loginFormHtml); return }
+      res.end(`<!doctype html><script>
+        document.cookie = 'sdp_app_session-443=synthetic-waited-session; path=/';
+        location.replace('/chat/waited-app-code');
+      </script>`)
+      return
+    }
+    if (req.url === '/chat/waited-app-code') {
+      res.end(`<!doctype html><script>window.app_code = 'waited-app-code'</script><body>已进入应用</body>`)
+      return
+    }
+    res.statusCode = 404; res.end('not found')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  let browser
+  try {
+    browser = await openBrowser({ options: { loginUrl: `${base}/portal/wait/`, portalUrl: base } })
+    const credential = await waitForApplication(browser, { appPath: '/chat', timeoutMs: 12000, failOnCaptcha: true, portalReloadMs: 400 })
+    assert.equal(credential.appCode, 'waited-app-code')
+    assert.equal(credential.session, 'synthetic-waited-session')
+    assert.ok(portalHits >= 3)
+  } finally { await browser?.cleanup() }
+})
+
+test('a real captcha prompt still fails fast with the manual-login fallback', { timeout: 30000 }, async t => {
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.end(`<!doctype html><div class="captcha" style="width:20px;height:20px">图形校验码</div>`)
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${server.address().port}`
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  let browser
+  try {
+    browser = await openBrowser({ options: { loginUrl: `${base}/portal/captcha/`, portalUrl: base } })
+    await assert.rejects(
+      waitForApplication(browser, { appPath: '/chat', timeoutMs: 5000, failOnCaptcha: true, portalReloadMs: 400 }),
+      error => error?.fatal === true && error.message.includes('浏览器手动登录'),
+    )
+  } finally { await browser?.cleanup() }
+})
