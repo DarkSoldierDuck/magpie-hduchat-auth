@@ -58,6 +58,32 @@ test('gateway redirect challenge renews once and retries passport', async t => {
   assert.equal(requests, 2)
 })
 
+test('HTML 504 gateway timeout is not mistaken for an expired login', async t => {
+  await credentials(t)
+  await saveCredential({ session: 'valid-session', appCode: 'mock-app-code', autoLogin: true, username: 'mock', password: 'mock' })
+  let renewals = 0
+  const client = createSession({
+    fetch: async () => new Response('<!doctype html><title>aTrust</title>504', {
+      status: 504, headers: { 'content-type': 'text/html; charset=utf-8' },
+    }),
+    renew: async () => { renewals++ },
+  })
+  await assert.rejects(client.getToken(), error => error.code === 'upstream_timeout' && /504/.test(error.message) && !error.signIn)
+  assert.equal(renewals, 0)
+})
+
+test('socket reset is reported as an upstream network failure, not an expired login', async t => {
+  await credentials(t)
+  await saveCredential({ session: 'valid-session', appCode: 'mock-app-code', autoLogin: true, username: 'mock', password: 'mock' })
+  let renewals = 0
+  const client = createSession({
+    fetch: async () => { throw new TypeError('ECONNRESET: The socket connection was closed unexpectedly.') },
+    renew: async () => { renewals++ },
+  })
+  await assert.rejects(client.getToken(), error => error.code === 'upstream_reset' && /连接被重置/.test(error.message) && !error.signIn)
+  assert.equal(renewals, 0)
+})
+
 test('chat retries with a fresh bearer token after session renewal', async t => {
   await credentials(t)
   await saveCredential({ session: 'expired-session', appCode: 'mock-app-code', autoLogin: true, username: 'mock', password: 'mock' })
