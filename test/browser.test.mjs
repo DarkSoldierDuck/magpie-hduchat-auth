@@ -27,7 +27,7 @@ test('one isolated browser fills a form without id/name and follows navigation',
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
   try {
-    browser = await openBrowser({ options: { loginUrl: `http://127.0.0.1:${server.address().port}/` } })
+    browser = await openBrowser({ options: { loginUrl: `http://127.0.0.1:${server.address().port}/` }, headless: true })
     const initialSocket = browser.cdp.socketUrl
     await submitSchoolLogin(browser, { username: 'test-only', password: 'not-a-real-password' })
     await new Promise(resolve => setTimeout(resolve, 500))
