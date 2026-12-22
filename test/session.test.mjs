@@ -123,3 +123,34 @@ test('session without saved automatic login reports the required login method', 
   const renew = createLogin({ options: {} })
   await assert.rejects(renew(), /学校账号密码登录（自动续期）/)
 })
+
+test('keepalive forces a passport request even when a cached token is valid', async t => {
+  await credentials(t)
+  await saveCredential({ session: 'valid-session', appCode: 'mock-app-code' })
+  let requests = 0
+  const client = createSession({
+    fetch: async (url, init) => {
+      requests++
+      assert.equal(url.endsWith('/api/passport'), true)
+      assert.equal(init.headers.get('X-App-Code'), 'mock-app-code')
+      assert.equal(init.headers.get('Cookie'), 'sdp_app_session-443=valid-session')
+      return Response.json({ access_token: `token-${requests}` })
+    },
+  })
+  assert.equal(await client.getToken(), 'token-1')
+  await client.keepalive()
+  assert.equal(await client.getToken(), 'token-2')
+  assert.equal(requests, 2)
+})
+
+test('keepalive reports an expired session without automatically renewing', async t => {
+  await credentials(t)
+  await saveCredential({ session: 'expired-session', appCode: 'mock-app-code' })
+  let renewals = 0
+  const client = createSession({
+    fetch: async () => new Response(null, { status: 302, headers: { location: 'https://vpn.hziee.edu.cn/controller/v1/public/verify' } }),
+    renew: async () => { renewals++ },
+  })
+  await assert.rejects(client.keepalive(), error => error.code === 'login_expired')
+  assert.equal(renewals, 0)
+})

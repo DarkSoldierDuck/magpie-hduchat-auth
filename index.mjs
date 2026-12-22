@@ -9,6 +9,9 @@ import { ProviderError, errorResponse } from './lib/errors.mjs'
 import { createLogin } from './lib/login.mjs'
 import { clearAllSecrets } from './lib/secrets.mjs'
 import { getAtrustStatus, atrustMessage, ensureAtrustConnected } from './lib/atrust.mjs'
+import { createKeepalive } from './lib/keepalive.mjs'
+
+const KEEPALIVE_KEY = Symbol.for('magpie-hduchat-auth.keepalive')
 
 const icon = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1456d9"/><path d="M17 17h10v12h10V17h10V17h10v30H37V37H27v10H17z" fill="white"/><circle cx="49" cy="15" r="5" fill="#7ee8cf"/></svg>').toString('base64')
 
@@ -16,6 +19,10 @@ export default async function HduchatPlugin(input, options = {}) {
   const config = normalizeOptions(options)
   const renew = createLogin({ options: config })
   const session = createSession({ options, fetch: input.magpie?.fetch, renew })
+  const keepalive = createKeepalive({ session, renew })
+  try { globalThis[KEEPALIVE_KEY]?.stop?.() } catch {}
+  globalThis[KEEPALIVE_KEY] = keepalive
+  keepalive.start()
   let savedCred = null
   try { savedCred = await loadCredential() } catch {}
   const hasSavedPassword = () => !!(savedCred?.autoLogin && savedCred.username && savedCred.password)
