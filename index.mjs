@@ -10,6 +10,7 @@ import { createLogin } from './lib/login.mjs'
 import { clearAllSecrets } from './lib/secrets.mjs'
 import { getAtrustStatus, atrustMessage, ensureAtrustConnected } from './lib/atrust.mjs'
 import { createKeepalive } from './lib/keepalive.mjs'
+import { startAtrustWindowGuard, stopAtrustWindowGuard, isAtrustWindowGuardRunning } from './lib/atrust-window-guard.mjs'
 
 const KEEPALIVE_KEY = Symbol.for('magpie-hduchat-auth.keepalive')
 
@@ -25,6 +26,17 @@ export default async function HduchatPlugin(input, options = {}) {
   keepalive.start()
   let savedCred = null
   try { savedCred = await loadCredential() } catch {}
+  let windowGuardOn = false
+  const syncWindowGuard = credential => {
+    const should = !!credential?.autoLogin
+    if (should) {
+      if (!windowGuardOn || !isAtrustWindowGuardRunning()) windowGuardOn = startAtrustWindowGuard()
+    } else if (windowGuardOn) {
+      stopAtrustWindowGuard()
+      windowGuardOn = false
+    }
+  }
+  syncWindowGuard(savedCred)
   const hasSavedPassword = () => !!(savedCred?.autoLogin && savedCred.username && savedCred.password)
   const auth = {
     provider: 'hduchat', icon, maxConcurrency: 1,
@@ -84,6 +96,7 @@ export default async function HduchatPlugin(input, options = {}) {
                 : { ...await loadCredential(), ...credential }
               await saveCredential(saved)
               savedCred = saved
+              syncWindowGuard(saved)
               await session.status()
               return { type: 'success', key: 'browser-login', access: 'browser-session', refresh: '', expires: 0, accountId: '杭电账号', metadata: { name: '杭电账号' } }
             } catch (e) { return { type: 'failed', error: safeError(e) } }
@@ -104,6 +117,7 @@ export default async function HduchatPlugin(input, options = {}) {
     },
     async usage() {
       const credential = await loadCredential()
+      syncWindowGuard(credential)
       const hasSession = !!credential?.session
       return {
         plan: credential?.autoLogin
@@ -132,6 +146,7 @@ export default async function HduchatPlugin(input, options = {}) {
       if (id === 'clear-local-credentials') {
         const report = await clearAllSecrets({ session, login: renew })
         savedCred = null
+        syncWindowGuard(null)
         return {
           message: report.ok
             ? `已清除本机凭据与密钥缓存（删除 ${report.removed.length} 项）。如需同时移除 Magpie 登录态，请退出/删除该账号。`
