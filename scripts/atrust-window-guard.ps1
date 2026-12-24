@@ -2,6 +2,7 @@ param(
   [int]$ParentPid = 0,
   [string]$ProcessName = 'aTrustTray',
   [string]$LogDir = '',
+  [string]$TraceFile = '',
   [int]$IntervalMs = 60
 )
 
@@ -146,7 +147,16 @@ if (-not $LogDir) { $LogDir = Join-Path $env:APPDATA 'Sangfor\aTrust\logs' }
 $logDir = $LogDir
 $logFile = $null
 $logOffset = 0
+$logPending = [byte[]]@()
 $userIntentUntil = [long]0
+
+function Write-GuardTrace([string]$msg) {
+  if (-not $TraceFile) { return }
+  try {
+    $line = '{0:HH:mm:ss.fff} {1}' -f (Get-Date), $msg
+    [System.IO.File]::AppendAllText($TraceFile, $line + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+  } catch {}
+}
 
 function Find-TrayLog {
   if (-not (Test-Path -LiteralPath $logDir)) { return $null }
@@ -158,6 +168,7 @@ function Find-TrayLog {
 function Init-TrayLog {
   $script:logFile = $null
   $script:logOffset = 0
+  $script:logPending = [byte[]]@()
   $f = Find-TrayLog
   if ($f) {
     $script:logFile = $f.FullName
@@ -171,6 +182,7 @@ function Read-TrayLogTrigger {
   if ($f.FullName -ne $script:logFile -or [long]$f.Length -lt $script:logOffset) {
     $script:logFile = $f.FullName
     $script:logOffset = 0
+    $script:logPending = [byte[]]@()
   }
   if ([long]$f.Length -le $script:logOffset) { return $false }
   $fs = $null
@@ -179,13 +191,35 @@ function Read-TrayLogTrigger {
     $fs = [System.IO.FileStream]::new($script:logFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
     [void]$fs.Seek($script:logOffset, [System.IO.SeekOrigin]::Begin)
     $count = [int]($fs.Length - $script:logOffset)
-    $buffer = New-Object byte[] $count
-    $read = $fs.Read($buffer, 0, $count)
+    $chunk = New-Object byte[] $count
+    $read = $fs.Read($chunk, 0, $count)
     $script:logOffset += $read
     if ($read -le 0) { return $false }
-    $text = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $read)
+    $pending = $script:logPending
+    $total = New-Object byte[] ($pending.Length + $read)
+    if ($pending.Length -gt 0) { [Array]::Copy($pending, 0, $total, 0, $pending.Length) }
+    [Array]::Copy($chunk, 0, $total, $pending.Length, $read)
+    $lastNl = -1
+    for ($i = $total.Length - 1; $i -ge 0; $i--) {
+      if ($total[$i] -eq 10) { $lastNl = $i; break }
+    }
+    if ($lastNl -lt 0) {
+      $script:logPending = $total
+      return $false
+    }
+    $completeLen = $lastNl + 1
+    $text = [System.Text.Encoding]::UTF8.GetString($total, 0, $completeLen)
+    $remain = $total.Length - $completeLen
+    if ($remain -gt 0) {
+      $rem = New-Object byte[] $remain
+      [Array]::Copy($total, $completeLen, $rem, 0, $remain)
+      $script:logPending = $rem
+    } else {
+      $script:logPending = [byte[]]@()
+    }
     return ($text -match '\[tray_view\] tray click|\[tray_view\] tray double click time|recv second-instance|\[onSecondInstanc\]')
   } catch {
+    Write-GuardTrace ("read failed: " + $_.Exception.Message)
     return $false
   } finally {
     if ($fs) { $fs.Dispose() }
@@ -205,10 +239,14 @@ while ($true) {
   }
   try {
     if (Read-TrayLogTrigger) {
-      $userIntentUntil = [DateTime]::UtcNow.Ticks + [TimeSpan]::TicksPerSecond * 8
+      $userIntentUntil = [DateTime]::UtcNow.Ticks + [TimeSpan]::TicksPerSecond * 15
+      Write-GuardTrace 'trigger matched, allow windows for 15s'
     }
     $intent = [DateTime]::UtcNow.Ticks -lt $userIntentUntil
-    [void][AtrustWindowGuard]::Sweep($ProcessName, $intent)
-  } catch {}
+    $hidden = [AtrustWindowGuard]::Sweep($ProcessName, $intent)
+    if ($hidden -gt 0) { Write-GuardTrace "hidden=$hidden" }
+  } catch {
+    Write-GuardTrace ("loop failed: " + $_.Exception.Message)
+  }
   Start-Sleep -Milliseconds $IntervalMs
 }
