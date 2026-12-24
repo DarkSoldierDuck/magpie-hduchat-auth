@@ -1,7 +1,8 @@
 param(
   [int]$ParentPid = 0,
   [string]$ProcessName = 'aTrustTray',
-  [int]$IntervalMs = 70
+  [string]$LogDir = '',
+  [int]$IntervalMs = 60
 )
 
 $source = @'
@@ -35,6 +36,8 @@ public static class AtrustWindowGuard {
 
   private static IntPtr lastGood = IntPtr.Zero;
   private static HashSet<int> pids = new HashSet<int>();
+  private static HashSet<IntPtr> allowed = new HashSet<IntPtr>();
+  private static HashSet<IntPtr> pending = new HashSet<IntPtr>();
   private static string watched = "";
   private static int ticks = 0;
 
@@ -72,18 +75,38 @@ public static class AtrustWindowGuard {
     }
   }
 
-  public static int Sweep(string processName) {
-    if (processName != watched) { watched = processName; pids.Clear(); ticks = 0; }
+  public static int Sweep(string processName, bool userIntent) {
+    if (processName != watched) {
+      watched = processName;
+      pids.Clear();
+      allowed.Clear();
+      pending.Clear();
+      ticks = 0;
+    }
     if (ticks % 15 == 0) RefreshPids(processName);
     ticks++;
 
+    if (allowed.Count > 0) {
+      List<IntPtr> stale = new List<IntPtr>();
+      foreach (IntPtr h in allowed) {
+        if (!IsWindow(h) || !IsWindowVisible(h)) stale.Add(h);
+      }
+      foreach (IntPtr h in stale) allowed.Remove(h);
+    }
+    if (pending.Count > 0) {
+      List<IntPtr> stalePending = new List<IntPtr>();
+      foreach (IntPtr h in pending) {
+        if (!IsWindow(h) || !IsWindowVisible(h)) stalePending.Add(h);
+      }
+      foreach (IntPtr h in stalePending) pending.Remove(h);
+    }
+
     IntPtr fg = GetForegroundWindow();
-    bool fgWasGuarded = false;
+    bool fgWasHidden = false;
     if (fg != IntPtr.Zero) {
       uint fgPid;
       GetWindowThreadProcessId(fg, out fgPid);
-      if (pids.Contains((int)fgPid)) fgWasGuarded = true;
-      else if (IsWindowVisible(fg)) lastGood = fg;
+      if (!pids.Contains((int)fgPid) && IsWindowVisible(fg)) lastGood = fg;
     }
 
     int hidden = 0;
@@ -94,21 +117,82 @@ public static class AtrustWindowGuard {
       if (!pids.Contains((int)wPid)) return true;
       string cls = ClassOf(h);
       if (cls == "#32768" || cls == "tooltips_class32") return true;
-      if (h == fg) fgWasGuarded = true;
+
+      if (userIntent || allowed.Contains(h)) {
+        if (userIntent) allowed.Add(h);
+        pending.Remove(h);
+        return true;
+      }
+      if (pending.Add(h)) return true;
+
+      if (h == fg) fgWasHidden = true;
       ShowWindow(h, SW_HIDE);
       SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW);
+      pending.Remove(h);
       hidden++;
       return true;
     };
     EnumWindows(cb, IntPtr.Zero);
 
-    if (fgWasGuarded) RestoreForeground(lastGood);
+    if (fgWasHidden) RestoreForeground(lastGood);
     return hidden;
   }
 }
 '@
 
 Add-Type -TypeDefinition $source -Language CSharp
+
+if (-not $LogDir) { $LogDir = Join-Path $env:APPDATA 'Sangfor\aTrust\logs' }
+$logDir = $LogDir
+$logFile = $null
+$logOffset = 0
+$userIntentUntil = [long]0
+
+function Find-TrayLog {
+  if (-not (Test-Path -LiteralPath $logDir)) { return $null }
+  $files = @(Get-ChildItem -LiteralPath $logDir -Filter 'aTrustTray.????????.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+  if ($files.Count -eq 0) { return $null }
+  return $files[0]
+}
+
+function Init-TrayLog {
+  $script:logFile = $null
+  $script:logOffset = 0
+  $f = Find-TrayLog
+  if ($f) {
+    $script:logFile = $f.FullName
+    $script:logOffset = [long]$f.Length
+  }
+}
+
+function Read-TrayLogTrigger {
+  $f = Find-TrayLog
+  if (-not $f) { return $false }
+  if ($f.FullName -ne $script:logFile -or [long]$f.Length -lt $script:logOffset) {
+    $script:logFile = $f.FullName
+    $script:logOffset = 0
+  }
+  if ([long]$f.Length -le $script:logOffset) { return $false }
+  $fs = $null
+  try {
+    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+    $fs = [System.IO.FileStream]::new($script:logFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+    [void]$fs.Seek($script:logOffset, [System.IO.SeekOrigin]::Begin)
+    $count = [int]($fs.Length - $script:logOffset)
+    $buffer = New-Object byte[] $count
+    $read = $fs.Read($buffer, 0, $count)
+    $script:logOffset += $read
+    if ($read -le 0) { return $false }
+    $text = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $read)
+    return ($text -match '\[tray_view\] tray click|\[tray_view\] tray double click time|recv second-instance|\[onSecondInstanc\]')
+  } catch {
+    return $false
+  } finally {
+    if ($fs) { $fs.Dispose() }
+  }
+}
+
+Init-TrayLog
 
 while ($true) {
   if ($ParentPid -gt 0) {
@@ -119,6 +203,12 @@ while ($true) {
       break
     }
   }
-  try { [void][AtrustWindowGuard]::Sweep($ProcessName) } catch {}
+  try {
+    if (Read-TrayLogTrigger) {
+      $userIntentUntil = [DateTime]::UtcNow.Ticks + [TimeSpan]::TicksPerSecond * 8
+    }
+    $intent = [DateTime]::UtcNow.Ticks -lt $userIntentUntil
+    [void][AtrustWindowGuard]::Sweep($ProcessName, $intent)
+  } catch {}
   Start-Sleep -Milliseconds $IntervalMs
 }
