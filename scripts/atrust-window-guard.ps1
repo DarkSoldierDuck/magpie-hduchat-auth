@@ -160,7 +160,7 @@ function Write-GuardTrace([string]$msg) {
 
 function Find-TrayLog {
   if (-not (Test-Path -LiteralPath $logDir)) { return $null }
-  $files = @(Get-ChildItem -LiteralPath $logDir -Filter 'aTrustTray.????????.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+  $files = @(Get-ChildItem -LiteralPath $logDir -Filter 'aTrustTray.????????.log' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
   if ($files.Count -eq 0) { return $null }
   return $files[0]
 }
@@ -172,25 +172,39 @@ function Init-TrayLog {
   $f = Find-TrayLog
   if ($f) {
     $script:logFile = $f.FullName
-    $script:logOffset = [long]$f.Length
+    try {
+      $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+      $fs = [System.IO.FileStream]::new($script:logFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+      try { $script:logOffset = [long]$fs.Length } finally { $fs.Dispose() }
+    } catch {
+      $script:logOffset = [long]$f.Length
+    }
+    Write-GuardTrace ("init file=" + $script:logFile + " offset=" + $script:logOffset)
+  } else {
+    Write-GuardTrace "init no log file"
   }
 }
 
 function Read-TrayLogTrigger {
   $f = Find-TrayLog
   if (-not $f) { return $false }
-  if ($f.FullName -ne $script:logFile -or [long]$f.Length -lt $script:logOffset) {
+  if ($f.FullName -ne $script:logFile) {
     $script:logFile = $f.FullName
     $script:logOffset = 0
     $script:logPending = [byte[]]@()
   }
-  if ([long]$f.Length -le $script:logOffset) { return $false }
   $fs = $null
   try {
     $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
     $fs = [System.IO.FileStream]::new($script:logFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+    $fileSize = [long]$fs.Length
+    if ($fileSize -lt $script:logOffset) {
+      $script:logOffset = 0
+      $script:logPending = [byte[]]@()
+    }
+    if ($fileSize -le $script:logOffset) { return $false }
     [void]$fs.Seek($script:logOffset, [System.IO.SeekOrigin]::Begin)
-    $count = [int]($fs.Length - $script:logOffset)
+    $count = [int]($fileSize - $script:logOffset)
     $chunk = New-Object byte[] $count
     $read = $fs.Read($chunk, 0, $count)
     $script:logOffset += $read
@@ -217,7 +231,13 @@ function Read-TrayLogTrigger {
     } else {
       $script:logPending = [byte[]]@()
     }
-    return ($text -match '\[tray_view\] tray click|\[tray_view\] tray double click time|recv second-instance|\[onSecondInstanc\]')
+    $matched = ($text -match '\[tray_view\] tray click|\[tray_view\] tray double click time|recv second-instance|\[onSecondInstanc\]')
+    if ($TraceFile -and ($matched -or $text -match 'tray_view|second-instance')) {
+      $short = $text.Substring([Math]::Max(0, $text.Length - 200))
+      $short = ($short -replace "`r?`n", ' | ').Trim()
+      Write-GuardTrace ("read=$read matched=$matched text=" + $short)
+    }
+    return $matched
   } catch {
     Write-GuardTrace ("read failed: " + $_.Exception.Message)
     return $false
