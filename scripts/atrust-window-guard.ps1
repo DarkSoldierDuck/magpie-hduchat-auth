@@ -231,7 +231,7 @@ function Read-TrayLogTrigger {
     } else {
       $script:logPending = [byte[]]@()
     }
-    $matched = ($text -match '\[tray_view\] tray click|\[tray_view\] tray double click time|recv second-instance|\[onSecondInstanc\]')
+    $matched = ($text -match '\[tray_view\] tray (?:click|right-?click|double click time)|recv second-instance|\[onSecondInstanc\]')
     if ($TraceFile -and ($matched -or $text -match 'tray_view|second-instance')) {
       $short = $text.Substring([Math]::Max(0, $text.Length - 200))
       $short = ($short -replace "`r?`n", ' | ').Trim()
